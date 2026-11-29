@@ -3,10 +3,10 @@
 // SIMPLE USER SETTINGS
 
 // true: French messages; false: English messages (also changes the app language)
-const bool SERIAL_FRENCH = false; 
+const bool SERIAL_FRENCH = false;
 
 // true: play a short LED animation when the cube starts
-const bool START_ANIM_LEDS = true; 
+const bool START_ANIM_LEDS = true;
 
 // true: rotation enabled by default; false: rotation disabled by default
 // It will be possible to reverse this setting when the cube is turned on by holding the Del button to the beep.
@@ -79,9 +79,9 @@ CRGB leds[NUM_PIXELS];
 
 // Balance settings for a corner (Vertex).
 // These values are already tuned for this cube.
-float K1 = 180.00, K2 = 30.00, K3 = 1.60, K4 = 0.008, zK2 = 8.00, zK3 = 0.30; 
+float K1 = 180.00, K2 = 25.00, K3 = 1.80, K4 = 0.008, zK2 = 8.00, zK3 = 0.30; 
 // Balance settings for an edge (Edge).
-float eK1 = 190.00, eK2 = 31.00, eK3 = 2.50, eK4 = 0.014;
+float eK1 = 190.00, eK2 = 28.00, eK3 = 2.40, eK4 = 0.014;
 
 // Automatic Vertex rotation: speed, gradual start, and safety conditions.
 const float VERTEX_SPIN_SPEED = 5.0f;
@@ -113,9 +113,9 @@ byte edge_candidate = 0;
 uint32_t edge_candidate_since = 0;
 struct EdgeAxis { float x; float y; };
 const EdgeAxis EDGE_AXES[4] = {
-  {0.0f, 0.0f}, {0.464f, 0.886f}, {0.556f, -0.831f}, {-1.0f, 0.0f}
+  {0.0f, 0.0f}, {0.5f, 0.8660254038f}, {0.5f, -0.8660254038f}, {-1.0f, 0.0f}
 };
-const char EDGE_LABELS[4] = {'?', 'B', 'C', 'A'};
+EdgeAxis edge_refs[4] = {}; // Cached edge calibration references.
 const uint32_t EDGE_CONFIRM_MS = 200;
 const float EDGE_ARM_DEG = 0.3f; 
 const float EDGE_CUTOFF_DEG = 7.0f; 

@@ -25,6 +25,11 @@ void setup() {
       beep();
     }
   }
+
+  // Configure battery voltage measurement.
+  analogReadResolution(12);
+  analogSetPinAttenuation(VBAT, ADC_11db);
+
   Serial.println(vertexAutoSpinEnabled
       ? (SERIAL_FRENCH ? "Rotation Vertex auto : activee." : "Vertex auto spin: enabled.")
       : (SERIAL_FRENCH ? "Rotation Vertex auto : desactivee." : "Vertex auto spin: disabled."));
@@ -81,6 +86,7 @@ void setup() {
     Red = offsets.Red; Green = offsets.Green; Blue = offsets.Blue;
     K1 = offsets.K1; K2 = offsets.K2; K3 = offsets.K3; K4 = offsets.K4; zK2 = offsets.zK2; zK3 = offsets.zK3;
     eK1 = offsets.eK1; eK2 = offsets.eK2; eK3 = offsets.eK3; eK4 = offsets.eK4;
+    init_edge_references();
     calibrated = true;
   }
 
@@ -348,8 +354,10 @@ void loop() {
 }    
   // Every second: monitors the battery and advances motor tests.
   if (currentT - previousT_2 >= 1000) {
-
-    battVoltage((double)analogRead(VBAT) / 204); // The value 204 must be calibrated against measured battery voltage!
+  
+    // Battery voltage calculation using a voltage divider (R2 = 33k, R3 = 10k).
+    // Vbat = (ADC_mV / 1000) * ((R2 + R3) / R3)
+    battVoltage((analogReadMilliVolts(VBAT) / 1000.0f) * ((33000.0f + 10000.0f) / 10000.0f));
     
     // Prompts for calibration if no balance settings are saved.
     if (Mode == 0 && !calibrated && !calibrating) {

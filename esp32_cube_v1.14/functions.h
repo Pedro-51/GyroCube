@@ -24,19 +24,45 @@ void ENC2_READ();
 void ENC3_READ();
 int Tuning();
 
-// Detects which of the three edges the cube is resting on.
+// Computes edge references once after loading or completing calibration.
+// Rotate only the horizontal gravity vector, not the sensor offset.
+void init_edge_references() {
+  edge_refs[3] = {offsets.acXe, offsets.acYe};
+  const float x = offsets.acXe - offsets.acXv;
+  const float y = offsets.acYe - offsets.acYv;
+  const float c = -0.5f;
+  for (byte motor = 1; motor <= 2; ++motor) {
+    const float s = (motor == 1) ? -0.8660254038f : 0.8660254038f;
+    edge_refs[motor] = {offsets.acXv + c * x - s * y,
+                        offsets.acYv + s * x + c * y};
+  }
+}
+
+// Detects all three edges using the same geometric criteria.
 // Returns 0 if no edge can be identified.
 byte detect_edge_motor() {
-  if (AcX < -7000 && AcX > -10000) return 3;
-  const float ax = (float)AcX, ay = (float)AcY, az = (float)AcZ;
+  if (!calibrated || calibrating) return 0;
+  const float ax = AcX - offsets.acXv;
+  const float ay = AcY - offsets.acYv;
+  const float az = AcZ - offsets.acZv;
   const float xy = sqrtf(ax * ax + ay * ay);
   if (xy <= 7000.0f || xy >= 12500.0f ||
       az >= -10500.0f || az <= -15500.0f) return 0;
-  const float bproj = (ax * EDGE_AXES[1].x + ay * EDGE_AXES[1].y) / xy;
-  const float cproj = (ax * EDGE_AXES[2].x + ay * EDGE_AXES[2].y) / xy;
-  if (bproj > 0.95f && bproj >= cproj) return 1;
-  if (cproj > 0.95f) return 2;
-  return 0;
+  byte best = 0;
+  float bestProjection = 0.95f;
+  for (byte motor = 1; motor <= 3; ++motor) {
+    const EdgeAxis& ref = edge_refs[motor];
+    const float x = ref.x - offsets.acXv;
+    const float y = ref.y - offsets.acYv;
+    const float norm = sqrtf(x * x + y * y);
+    if (norm < 1.0f) continue;
+    const float projection = (ax * x + ay * y) / (xy * norm);
+    if (projection > bestProjection) {
+      bestProjection = projection;
+      best = motor;
+    }
+  }
+  return best;
 }
 
 // Adjusts sensor readings for the edge supporting the cube.
@@ -44,16 +70,17 @@ void edge_sensor_projection(byte motor) {
   const float rx = EDGE_AXES[motor].x;
   const float ry = EDGE_AXES[motor].y;
 
-  const float ax = (float)AcX, ay = (float)AcY;
+  const EdgeAxis& ref = edge_refs[motor];
+  const float ax = AcX - ref.x, ay = AcY - ref.y;
   const float radialX = -(rx * ax + ry * ay);
   const float tangentX = -ry * ax + rx * ay;
   const float projectedGyX = -(rx * GyX + ry * GyY);
   const float projectedGyY = ry * GyX - rx * GyY;
 
-  const float tangentBias = (motor == 3) ? offsets.acYe : 0.0f;
-  const float zBiasX = (motor == 3) ? offsets.acZe : 0.0f;
-  Acc_angleX = atan2f(tangentX + tangentBias, -(AcZ - zBiasX)) * 57.2958f;
-  Acc_angleY = atan2f(radialX - offsets.acXe, -(AcZ - offsets.acZe)) * 57.2958f;
+  // All edges use their own reference and the same calibrated Z baseline.
+  const float z = -(AcZ - offsets.acZe);
+  Acc_angleX = atan2f(tangentX, z) * 57.2958f;
+  Acc_angleY = atan2f(radialX, z) * 57.2958f;
 
   robot_angleY += projectedGyY * loop_time / 1000 / 131.0;
   robot_angleY = robot_angleY * Gyro_amount + Acc_angleY * (1.0f - Gyro_amount);
@@ -335,13 +362,13 @@ void threeWay_to_XY(int in_speed1, int in_speed2, int in_speed3) {
 }
 
 // Warns of low battery voltage using the buzzer and LEDs.
-void battVoltage(double voltage) {
-  if (voltage > 7 && voltage <= 9.6) {
-    if (digitalRead(BUZZER) == LOW){
-      digitalWrite(BUZZER, HIGH); 
+void battVoltage(float voltage) {
+  if (voltage > 7.0f && voltage <= 10.2f) {
+    if (digitalRead(BUZZER) == LOW) {
+      digitalWrite(BUZZER, HIGH);
       colorLed(0, LED_LUX, 0, 1, NUM_PIXELS, 0);
-      } else {
-      digitalWrite(BUZZER, LOW); 
+    } else {
+      digitalWrite(BUZZER, LOW);
       colorLed(0, 0, 0, 1, NUM_PIXELS, 0);
     }
   } else {
@@ -576,6 +603,7 @@ int TuningCommand(char param, char cmd) {
     case 'c':
       if (cmd == '+' && !calibrating) {
         calibrating = true;
+        vertex_calibrated = false;
         SerialBT.println("11");
         Serial.println(SERIAL_FRENCH ? "\nCalibration en cours." : "\nCalibration in progress.");
         Serial.println(SERIAL_FRENCH ? "Placez le cube en position Vertex..." : "Place the cube in vertex position...");
@@ -596,7 +624,7 @@ int TuningCommand(char param, char cmd) {
           colorLed(0, 0, 0, 1, NUM_PIXELS, 0);
           colorLed(0, LED_LUX, LED_LUX, NUM_PIX_MOT*2+1, NUM_PIXELS, 0);
           beep();
-        } else if (abs(AcX) > 7000 && abs(AcX) < 10000 && abs(AcY) < 2000 && vertex_calibrated) {
+        } else if (AcX < -7000 && AcX > -10000 && abs(AcY) < 2000 && vertex_calibrated) {
           SerialBT.println("13");
           Serial.println(SERIAL_FRENCH ? "Edge OK." : "Edge OK.");
           offsets.acXe = AcX;
@@ -604,6 +632,7 @@ int TuningCommand(char param, char cmd) {
           offsets.acZe = AcZ + 16384;
           colorLed(0, 0, 0, 1, NUM_PIXELS, 0);
           save();
+          init_edge_references();
           calibrated = true;
           calibrating = false;
           Serial.println(SERIAL_FRENCH ? "Calibration terminee." : "Calibration OK.");
