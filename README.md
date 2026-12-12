@@ -201,9 +201,9 @@ The coefficients supplied with the firmware are the starting settings for the Gy
 
 | Mode | Initial coefficients |
 | :--- | :--- |
-| Vertex | K1 = 180; K2 = 30; K3 = 1.60; K4 = 0.008 |
+| Vertex | K1 = 180; K2 = 22; K3 = 2.60; K4 = 0.004 |
 | Z axis (without automatic rotation) | zK2 = 8; zK3 = 0.30 |
-| Edge | eK1 = 190; eK2 = 31; eK3 = 2.50; eK4 = 0.014 |
+| Edge | eK1 = 190; eK2 = 28; eK3 = 2.40; eK4 = 0.014 |
 
 Changes can be saved or discarded by reloading the previously saved values. Unsaved settings are not retained after restarting the cube.
 
@@ -214,7 +214,7 @@ Changes can be saved or discarded by reloading the previously saved values. Unsa
 
 Automatic rotation is an optional feature available when the cube is balancing on its corner (Vertex mode).
 
-It starts gradually after five seconds of stability. Its control is independent of the usual Z-axis coefficients. If the cube becomes unstable, automatic rotation is suspended and normal Z-axis control resumes.
+It starts gradually after five seconds of stability. Its control is independent of the usual Z-axis coefficients. If the cube becomes unstable, automatic rotation is suspended and normal Z-axis control resumes. The cube will automatically change direction to prevent the motors from building up speed.
 
 Stability and battery life take priority over rotation, which is purely aesthetic.
 

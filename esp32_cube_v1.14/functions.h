@@ -14,7 +14,7 @@ void angle_setup();
 void angle_calc();
 void XYZ_to_threeWay(float pwm_X, float pwm_Y, float pwm_Z);
 void threeWay_to_XY(int in_speed1, int in_speed2, int in_speed3);
-void battVoltage(double voltage);
+void battVoltage(float voltage);
 void pwmSet(uint8_t channel, uint32_t value);
 void Motor1_control(int sp);
 void Motor2_control(int sp);
@@ -23,6 +23,87 @@ void ENC1_READ();
 void ENC2_READ();
 void ENC3_READ();
 int Tuning();
+
+// Resets the alternating rotation state when leaving Vertex or entering a test mode.
+void resetVertexSpin() {
+  vertexSpinStableSince = 0;
+  vertexSpinDirection = 1;
+  vertexSpinActive = false;
+  vertexSpinTarget = 0.0f;
+  vertexSpinWheelLoad = 0.0f;
+  vertexSpinZK3Ratio = 1.0f;
+  vertexSpinInterrupts = 0;
+  vertexSpinStarted = false;
+  vertexSpinWaiting = false;
+}
+
+// Reverses yaw direction at the signed common wheel speed thresholds.
+// Retains yaw damping and reduces rotation as individual wheels accelerate.
+float alternatingVertexSpin(uint32_t now, bool spinStable, int peakWheelSpeed) {
+  const float baseZ = zK2 * gyroZ + zK3 * motors_speed_Z;
+  if (!vertexAutoSpinEnabled) {
+    resetVertexSpin();
+    return baseZ;
+  }
+
+  // Immediate response to rising load; slow recovery avoids repeated switching.
+  vertexSpinWheelLoad = fmaxf((float)peakWheelSpeed,
+                              vertexSpinWheelLoad - VERTEX_SPIN_LOAD_RELEASE);
+
+  // A hard limit locks only aesthetic rotation, not balance control.
+  if (vertexSpinStarted && peakWheelSpeed >= VERTEX_SPIN_MAX_WHEEL_SPEED) {
+    vertexSpinInterrupts = VERTEX_SPIN_MAX_INTERRUPTS;
+  }
+  if (!spinStable && vertexSpinActive &&
+      vertexSpinInterrupts < VERTEX_SPIN_MAX_INTERRUPTS) {
+    ++vertexSpinInterrupts;
+  }
+
+  if (!spinStable || vertexSpinInterrupts >= VERTEX_SPIN_MAX_INTERRUPTS ||
+      vertexSpinWheelLoad >= VERTEX_SPIN_WHEEL_STOP) {
+    vertexSpinTarget = 0.0f;
+    vertexSpinActive = false;
+    vertexSpinZK3Ratio = 1.0f;
+    vertexSpinWaiting = false;
+    return baseZ;
+  }
+
+  // Only begin a new rotation after five seconds with low wheel speeds.
+  if (!vertexSpinActive) {
+    if (vertexSpinWheelLoad >= VERTEX_SPIN_WHEEL_SOFT) {
+      vertexSpinWaiting = false;
+      return baseZ;
+    }
+    if (!vertexSpinWaiting) {
+      vertexSpinStableSince = now;
+      vertexSpinWaiting = true;
+    }
+    if (now - vertexSpinStableSince < VERTEX_SPIN_DELAY) return baseZ;
+    vertexSpinActive = true;
+  }
+
+  const float headroom = constrain(
+      (VERTEX_SPIN_WHEEL_STOP - vertexSpinWheelLoad) /
+      (VERTEX_SPIN_WHEEL_STOP - VERTEX_SPIN_WHEEL_SOFT), 0.0f, 1.0f);
+  const float allowedTarget = VERTEX_SPIN_SPEED * headroom;
+
+  // Select a direction at either signed threshold, retaining it in between.
+  if (motors_speed_Z >= VERTEX_SPIN_SUM_LIMIT) vertexSpinDirection = -1;
+  else if (motors_speed_Z <= -VERTEX_SPIN_SUM_LIMIT) vertexSpinDirection = 1;
+
+  // Ramp through zero; reduce immediately when individual wheel reserve falls.
+  const float desiredTarget = vertexSpinDirection * allowedTarget;
+  vertexSpinTarget += constrain(desiredTarget - vertexSpinTarget,
+                                -VERTEX_SPIN_RAMP, VERTEX_SPIN_RAMP);
+  vertexSpinTarget = constrain(vertexSpinTarget, -allowedTarget, allowedTarget);
+  vertexSpinStarted = true;
+
+  // Keep wheel feedback constant in both directions, including reversal.
+  // Full Z feedback is restored by the safety and inactive branches above.
+  vertexSpinZK3Ratio = VERTEX_SPIN_ZK3_RATIO;
+  return zK2 * (gyroZ - vertexSpinTarget) +
+         zK3 * vertexSpinZK3Ratio * motors_speed_Z;
+}
 
 // Computes edge references once after loading or completing calibration.
 // Rotate only the horizontal gravity vector, not the sensor offset.
@@ -226,7 +307,7 @@ void angle_setup() {
     delay(5);
   }
   GyZ_offset = GyZ_offset_sum >> 9;
-  //Serial.print((SERIAL_FRENCH ? "Decalage GyZ = " : "GyZ offset value = ")); Serial.println(GyZ_offset);
+
   beep();
   colorLed(0, 0, 0, NUM_PIX_MOT*2+1, NUM_PIXELS, 0);
 
@@ -237,7 +318,7 @@ void angle_setup() {
     delay(5);
   }
   GyY_offset = GyY_offset_sum >> 9;
-  //Serial.print((SERIAL_FRENCH ? "Decalage GyY = " : "GyY offset value = ")); Serial.println(GyY_offset);
+
   beep();
   colorLed(0, 0, 0, NUM_PIX_MOT+1, NUM_PIX_MOT*2, 0);
 
@@ -248,7 +329,7 @@ void angle_setup() {
     delay(5);
   }
   GyX_offset = GyX_offset_sum >> 9;
-  //Serial.print((SERIAL_FRENCH ? "Decalage GyX = " : "GyX offset value = ")); Serial.println(GyX_offset);
+
   colorLed(0, 0, 0, 1, NUM_PIX_MOT, 150);
   beep();
   beep();
@@ -361,18 +442,18 @@ void threeWay_to_XY(int in_speed1, int in_speed2, int in_speed3) {
   speed_Y = -(-0.866 * (in_speed2 - in_speed1)) / 1.1;
 }
 
-// Warns of low battery voltage using the buzzer and LEDs.
+// Warns of low battery voltage until the cube is powered off.
 void battVoltage(float voltage) {
-  if (voltage > 7.0f && voltage <= 10.2f) {
-    if (digitalRead(BUZZER) == LOW) {
-      digitalWrite(BUZZER, HIGH);
-      colorLed(0, LED_LUX, 0, 1, NUM_PIXELS, 0);
-    } else {
-      digitalWrite(BUZZER, LOW);
-      colorLed(0, 0, 0, 1, NUM_PIXELS, 0);
-    }
-  } else {
-    digitalWrite(BUZZER, LOW);
+  static bool lowBattery = false;
+  static bool alarmState = false;
+
+  if (voltage > 7.0f && voltage <= 10.2f)
+    lowBattery = true;
+
+  if (lowBattery) {
+    alarmState = !alarmState;
+    digitalWrite(BUZZER, alarmState);
+    colorLed(0, alarmState ? LED_LUX : 0, 0, 1, NUM_PIXELS, 0);
   }
 }
 

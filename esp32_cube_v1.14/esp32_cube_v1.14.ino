@@ -76,7 +76,6 @@ void setup() {
 
   // Loads saved settings or uses default values.
   EEPROM.get(0, offsets);
-  //offsets.ID = 0; // Debug only: Uncomment to force EEPROM initialization
   if(offsets.ID != 96){
     offsets.Red = Red; offsets.Green = Green; offsets.Blue = Blue; offsets.RGB_val = RGB_val;
     offsets.K1 = K1; offsets.K2 = K2; offsets.K3 = K3; offsets.K4 = K4; offsets.zK2 = zK2; offsets.zK3 = zK3;
@@ -130,48 +129,15 @@ void loop() {
       
       int pwm_X = constrain(K1 * robot_angleX + K2 * gyroXfilt + K3 * speed_X + K4 * motors_speed_X, -255, 255);
       int pwm_Y = constrain(K1 * robot_angleY + K2 * gyroYfilt + K3 * speed_Y + K4 * motors_speed_Y, -255, 255);
-      // Checks whether the cube is stable enough to start rotating.
-      bool spinStable = fabsf(robot_angleX) < VERTEX_SPIN_MAX_TILT &&
-                        fabsf(robot_angleY) < VERTEX_SPIN_MAX_TILT &&
-                        fabsf(gyroXfilt) < VERTEX_SPIN_MAX_GYRO &&
-                        fabsf(gyroYfilt) < VERTEX_SPIN_MAX_GYRO;
-      // If automatic rotation is enabled, gradually increases its speed.
-      if (vertexAutoSpinEnabled && spinStable) {
-        if (vertexSpinStableSince == 0) vertexSpinStableSince = currentT;
-        if (currentT - vertexSpinStableSince >= VERTEX_SPIN_DELAY) {
-          vertexSpinTarget = fminf(VERTEX_SPIN_SPEED, vertexSpinTarget + VERTEX_SPIN_RAMP);
-        }
-      } else {
-        vertexSpinStableSince = 0;
-        vertexSpinTarget = 0.0f;
-      }
-      // Without automatic rotation, retains the usual Z-axis correction.
-      // Original Z regulation retained whenever auto-spin is inactive.
-      const float baseZ = zK2 * gyroZ + zK3 * motors_speed_Z;
+      // Balance always takes priority over aesthetic rotation.
+      const bool spinStable = fabsf(robot_angleX) < VERTEX_SPIN_MAX_TILT &&
+                              fabsf(robot_angleY) < VERTEX_SPIN_MAX_TILT &&
+                              fabsf(gyroXfilt) < VERTEX_SPIN_MAX_GYRO &&
+                              fabsf(gyroYfilt) < VERTEX_SPIN_MAX_GYRO;
+      const int peakWheelSpeed = max(abs((int)motor1_speed),
+                                     max(abs((int)motor2_speed), abs((int)motor3_speed)));
+      const float spinOutput = alternatingVertexSpin((uint32_t)currentT, spinStable, peakWheelSpeed);
 
-      // With automatic rotation, a separate correction maintains the target speed.
-      // It does not change the usual Z-axis settings.
-      // Independent AUTO rotation loop: does not use zK2 / zK3.
-      float spinP = 0.0f;
-      float spinOutput = baseZ;
-      const bool spinActive = vertexAutoSpinEnabled && spinStable && vertexSpinTarget > 0.0f;
-      if (spinActive) {
-        const float dtSpin = fminf((currentT - previousT_1) * 0.001f, 0.05f);
-        const float spinError = gyroZ - vertexSpinTarget;
-        spinP = VERTEX_SPIN_KP * spinError;
-        const float deltaI = VERTEX_SPIN_KI * spinError * dtSpin;
-        const float candidateI = constrain(vertexSpinIntegral + deltaI,
-                                           -VERTEX_SPIN_I_MAX, VERTEX_SPIN_I_MAX);
-        const float candidateOutput = spinP + candidateI;
-        if (!((candidateOutput < -255.0f && deltaI < 0.0f) ||
-              (candidateOutput > 255.0f && deltaI > 0.0f))) {
-          vertexSpinIntegral = candidateI;
-        }
-        spinOutput = spinP + vertexSpinIntegral;
-      } else {
-        vertexSpinIntegral = 0.0f;
-      }
-      
       // Distributes corrections across the three motors.
       int pwm_Z = constrain(spinOutput, -255.0f, 255.0f);
       motors_speed_X += speed_X / 5; 
@@ -180,14 +146,10 @@ void loop() {
       
     // On an edge (Edge), only the corresponding motor maintains balance.
     } else if (vertical_edge && calibrated && !calibrating) {
-      vertexSpinStableSince = 0;
-      vertexSpinTarget = 0.0f;
-      vertexSpinIntegral = 0.0f;
+      resetVertexSpin();
       regulate_edge();
     } else {
-      vertexSpinStableSince = 0;
-      vertexSpinTarget = 0.0f;
-      vertexSpinIntegral = 0.0f;
+      resetVertexSpin();
       XYZ_to_threeWay(0, 0, 0);
       digitalWrite(BRAKE, LOW);
       motors_speed_X = 0;
@@ -201,9 +163,7 @@ void loop() {
 
   // MODE 1: test sequence for the three motors and encoders.
   if (Mode == 1 ){
-      vertexSpinStableSince = 0;
-      vertexSpinTarget = 0.0f;
-      vertexSpinIntegral = 0.0f;
+      resetVertexSpin();
       // Each motor is tested in both directions, then its encoder is checked.
       switch (f) {
         // Motor 1 test.
@@ -380,7 +340,7 @@ void loop() {
       }
     }
     
-    // Advances to the next motor test step.c-
+    // Advances to the next motor test step.
     if (Mode == 1){ 
       if (f++ == 53){ beep(); Serial.println(SERIAL_FRENCH ? "Fin des tests des moteurs." : "End of motor tests."); SerialBT.println("96"); f = 1; Mode = 0;} 
     lock = true;

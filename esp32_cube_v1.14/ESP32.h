@@ -1,4 +1,4 @@
-
+#pragma once
 
 // SIMPLE USER SETTINGS
 
@@ -9,13 +9,12 @@ const bool SERIAL_FRENCH = false;
 const bool START_ANIM_LEDS = true;
 
 // true: rotation enabled by default; false: rotation disabled by default
-// It will be possible to reverse this setting when the cube is turned on by holding the Del button to the beep.
+// It will be possible to reverse this setting when the cube is turned on by holding the LED button until the beep.
 const bool VERTEX_AUTO_SPIN = true;
 
 // ------------------------------------------------------------
 
 // Libraries used by the program.
-#pragma once
 #include <Arduino.h>
 #include <Wire.h>
 #include <EEPROM.h>
@@ -79,26 +78,37 @@ CRGB leds[NUM_PIXELS];
 
 // Balance settings for a corner (Vertex).
 // These values are already tuned for this cube.
-float K1 = 180.00, K2 = 25.00, K3 = 1.80, K4 = 0.008, zK2 = 8.00, zK3 = 0.30; 
+float K1 = 180.00, K2 = 22.00, K3 = 2.60, K4 = 0.004, zK2 = 8.00, zK3 = 0.30; 
 // Balance settings for an edge (Edge).
 float eK1 = 190.00, eK2 = 28.00, eK3 = 2.40, eK4 = 0.014;
 
-// Automatic Vertex rotation: speed, gradual start, and safety conditions.
-const float VERTEX_SPIN_SPEED = 5.0f;
-const float VERTEX_SPIN_RAMP = 0.03f;
+// Alternating Vertex rotation. Balance and low wheel speeds come first.
+const float VERTEX_SPIN_SPEED = 2.5f;          // Maximum requested yaw speed (deg/s)
+const float VERTEX_SPIN_RAMP = 0.03f;          // Target increment per 15 ms cycle
 const float VERTEX_SPIN_MAX_TILT = 2.5f;
 const float VERTEX_SPIN_MAX_GYRO = 12.0f;
-const unsigned long VERTEX_SPIN_DELAY = 5000;
-unsigned long vertexSpinStableSince = 0;
-float vertexSpinTarget = 0.0f;
-bool vertexAutoSpinEnabled = VERTEX_AUTO_SPIN;
+const uint32_t VERTEX_SPIN_DELAY = 5000;
+const int VERTEX_SPIN_WHEEL_SOFT = 30;        // Start reducing rotation (encoder counts/cycle)
+const int VERTEX_SPIN_WHEEL_STOP = 65;        // Return to normal Z regulation
+const int VERTEX_SPIN_MAX_WHEEL_SPEED = 80;   // Lock auto-spin until next Vertex
+const float VERTEX_SPIN_ZK3_RATIO = 0.25f;     // Fixed wheel feedback fraction during rotation
+const float VERTEX_SPIN_LOAD_RELEASE = 0.5f;   // Slow release of measured peak wheel load
+const byte VERTEX_SPIN_MAX_INTERRUPTS = 3;
+const int VERTEX_SPIN_SUM_LIMIT = 75;          // Signed common wheel speed reversal threshold
+static_assert(VERTEX_SPIN_WHEEL_SOFT < VERTEX_SPIN_WHEEL_STOP &&
+              VERTEX_SPIN_WHEEL_STOP < VERTEX_SPIN_MAX_WHEEL_SPEED,
+              "Invalid Vertex wheel thresholds");
 
-// Corrections specific to automatic rotation.
-// They are independent of the usual balance settings.
-const float VERTEX_SPIN_KP = 8.0f;       // Automatic rotation speed correction
-const float VERTEX_SPIN_KI = 0.4f;       // Integral correction to maintain rotation
-const float VERTEX_SPIN_I_MAX = 20.0f;   // Limit for this correction
-float vertexSpinIntegral = 0.0f;
+uint32_t vertexSpinStableSince = 0;
+float vertexSpinTarget = 0.0f;
+int8_t vertexSpinDirection = 1;
+bool vertexSpinActive = false;
+float vertexSpinWheelLoad = 0.0f;
+float vertexSpinZK3Ratio = 1.0f;
+byte vertexSpinInterrupts = 0;
+bool vertexSpinStarted = false;
+bool vertexSpinWaiting = false;
+bool vertexAutoSpinEnabled = VERTEX_AUTO_SPIN;
 
 // Sensor-based tilt calculation setting.
 float Gyro_amount = 0.996;
