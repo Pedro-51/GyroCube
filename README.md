@@ -117,15 +117,15 @@ There is no need to download the libraries separately through the Arduino IDE Li
 
 1. Install Arduino IDE and ESP32 core version 2.0.17 using the Boards Manager.
 2. Install the supplied libraries as described above.
-3. Download the [firmware folder](esp32_cube_v1.15/), keeping all three files together.
-4. Open `esp32_cube_v1.15.ino` in Arduino IDE.
+3. Download the [firmware folder](esp32_cube_v1.1x/), keeping all three files together.
+4. Open `esp32_cube_v1.1x.ino` in Arduino IDE.
 5. Select the appropriate ESP32 board and serial port.
 6. Compile and upload the firmware.
 7. If required, open the Serial Monitor at **115200 baud**.
 
 ### Configuration
 
-User settings are located at the beginning of [ESP32.h](esp32_cube_v1.15/ESP32.h).
+User settings are located at the beginning of [ESP32.h](esp32_cube_v1.1x/ESP32.h).
 
 | Parameter | Default value | Function |
 | :--- | :---: | :--- |
@@ -270,7 +270,7 @@ The lower limit allows USB testing without triggering the warning when no batter
 | Original 3D model | [Thingiverse](https://www.thingiverse.com/thing:6695891) |
 | PCB project | [PCBWay](https://www.pcbway.com/project/shareproject/GyroCube_v1_1_5d583cf0.html) |
 | Android application | [Folder](Appli%20APK/) |
-| ESP32 firmware | [Source code](esp32_cube_v1.15/) |
+| ESP32 firmware | [Source code](esp32_cube_v1.1x/) |
 | Arduino libraries | [Folder](Arduino/) |
 | 3D printing files | [Folder](3D_files/) |
 
